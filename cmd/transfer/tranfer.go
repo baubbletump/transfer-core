@@ -27,7 +27,9 @@ func main() {
 	}
 	defer pool.Close()
 	m := migrator.New(pool, migrationsFS, "migrations")
-
+	if err := m.Run(ctx); err != nil {
+		log.Fatalf("migrator: %v", err)
+	}
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatalf("ping database: %v", err)
 	}
