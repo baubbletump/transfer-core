@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"path"
 	"sort"
 	"strings"
 
@@ -56,41 +57,50 @@ func (m *Migrator) Run(ctx context.Context) error {
 	sort.Strings(ups)
 
 	for _, name := range ups {
-		var exists bool
-		err := conn.QueryRow(ctx, `
-			SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)
-		`, name).Scan(&exists)
-		if err != nil {
-			return fmt.Errorf("check version %s: %w", name, err)
-		}
-
-		if exists {
-			continue
-		}
-
-		rawSQL, err := fs.ReadFile(m.files, m.dir+"/"+name)
-		if err != nil {
-			return fmt.Errorf("read file %s: %w", name, err)
-		}
-		sqlText := string(rawSQL)
-
-		tx, err := conn.BeginTx(ctx, pgx.TxOptions{})
-		if err != nil {
+		if err := m.applyMigration(ctx, conn, name); err != nil {
 			return err
 		}
-		defer func() {
-			_ = tx.Rollback(ctx)
-		}()
+	}
 
-		if _, err := tx.Exec(ctx, sqlText); err != nil {
-			return fmt.Errorf("exec %s: %w", name, err)
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO schema_migrations (version) VALUES ($1)
-		`, name); err != nil {
-			return fmt.Errorf("record %s: %w", name, err)
-		}
-		tx.Commit(ctx)
+	return nil
+}
+
+func (m *Migrator) applyMigration(ctx context.Context, conn *pgxpool.Conn, name string) error {
+	var exists bool
+	err := conn.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)
+	`, name).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("check version %s: %w", name, err)
+	}
+	if exists {
+		return nil
+	}
+
+	rawSQL, err := fs.ReadFile(m.files, path.Join(m.dir, name))
+	if err != nil {
+		return fmt.Errorf("read file %s: %w", name, err)
+	}
+
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("begin tx %s: %w", name, err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	if _, err := tx.Exec(ctx, string(rawSQL)); err != nil {
+		return fmt.Errorf("exec %s: %w", name, err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO schema_migrations (version) VALUES ($1)
+	`, name); err != nil {
+		return fmt.Errorf("record %s: %w", name, err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit %s: %w", name, err)
 	}
 
 	return nil

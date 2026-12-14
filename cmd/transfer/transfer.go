@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"embed"
+	"fmt"
 	"log"
 	"net/http"
 	"os/signal"
@@ -10,11 +10,9 @@ import (
 
 	"github.com/baubbletump/transfer-core/internal/migrator"
 	"github.com/baubbletump/transfer-core/internal/server"
+	"github.com/baubbletump/transfer-core/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-//go:embed migrations/*.sql
-var migrationsFS embed.FS
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -26,13 +24,15 @@ func main() {
 		return
 	}
 	defer pool.Close()
-	m := migrator.New(pool, migrationsFS, "migrations")
+	m := migrator.New(pool, migrations.FS, ".")
 	if err := m.Run(ctx); err != nil {
 		log.Fatalf("migrator: %v", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatalf("ping database: %v", err)
 	}
+
+	fmt.Println("Server has been started")
 
 	http.ListenAndServe(":8080", nil)
 }
