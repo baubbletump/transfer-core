@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/baubbletump/transfer-core/internal/config"
+	"github.com/baubbletump/transfer-core/internal/httpapi"
 	"github.com/baubbletump/transfer-core/internal/migrator"
-	"github.com/baubbletump/transfer-core/internal/server"
 	"github.com/baubbletump/transfer-core/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -18,7 +21,9 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, server.GetDBConnStr())
+	cfg := config.Load()
+
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("connect to database: %v", err)
 		return
@@ -32,7 +37,26 @@ func main() {
 		log.Fatalf("ping database: %v", err)
 	}
 
-	fmt.Println("Server has been started")
+	server := httpapi.NewHTTPServer(pool)
 
-	http.ListenAndServe(":8080", nil)
+	httpServer := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			cancel()
+		}
+	}()
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		fmt.Errorf("shutdown fail: %v", err)
+		return
+	}
 }
