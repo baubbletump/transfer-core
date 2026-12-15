@@ -46,6 +46,7 @@ func main() {
 	}
 
 	go func() {
+		fmt.Printf("server has been started on port: %s\n", cfg.HTTPAddr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			cancel()
 		}

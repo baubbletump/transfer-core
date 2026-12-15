@@ -24,3 +24,10 @@ type UserResponse struct {
 	Patronymic *string   `json:"patronymic,omitempty"`
 	Birthday   string    `json:"birthday"`
 }
+
+type UserRequest struct {
+	Name       string  `json:"name"`
+	Surname    string  `json:"surname"`
+	Patronymic *string `json:"patronymic,omitempty"`
+	Birthday   string  `json:"birthday"`
+}
